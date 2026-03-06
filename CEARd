@@ -1,0 +1,505 @@
+pygame.init()
+pygame.mixer.init()
+WIDTH, HEIGHT = 1200, 800
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("GTA 1 + NFL Superstar - ACCOUNT EDITION")
+clock = pygame.time.Clock()
+font = pygame.font.SysFont("Arial", 24)
+small_font = pygame.font.SysFont("Arial", 18)
+tiny_font = pygame.font.SysFont("Arial", 14)
+
+BLACK = (0, 0, 0)
+WHITE = (255, 255, 255)
+RED = (255, 0, 0)
+GREEN = (0, 255, 0)
+BLUE = (0, 0, 255)
+YELLOW = (255, 255, 0)
+PURPLE = (128, 0, 128)
+
+class AccountSystem:
+    def __init__(self):
+        self.accounts_file = "accounts.json"
+        self.accounts = self.load_accounts()
+        self.current_user = None
+        self.current_data = None
+
+    def hash_password(self, password):
+        return hashlib.sha256(password.encode()).hexdigest()
+
+    def load_accounts(self):
+        if os.path.exists(self.accounts_file):
+            with open(self.accounts_file, "r") as f:
+                return json.load(f)
+        return {}
+
+    def save_accounts(self):
+        with open(self.accounts_file, "w") as f:
+            json.dump(self.accounts, f, indent=4)
+
+    def create_account(self, username, password):
+        if username in self.accounts:
+            return False
+        self.accounts[username] = {
+            "password_hash": self.hash_password(password),
+            "data": {
+                "money": 12500.0, "bank": 45000.0, "wanted_stars": 0,
+                "inventory": ["Pistol", "Mask", "NFL Jersey"],
+                "nfl_contract": 0.0, "nfl_team": "Chiefs", "nfl_rating": 78,
+                "fan_base": 12500, "heist_prep_progress": 0,
+                "current_heist": None, "sponsorship_multiplier": 1.0,
+                "day": 1
+            }
+        }
+        self.save_accounts()
+        return True
+
+    def login(self, username, password):
+        if username in self.accounts and self.accounts[username]["password_hash"] == self.hash_password(password):
+            self.current_user = username
+            self.current_data = self.accounts[username]["data"]
+            return True
+        return False
+
+    def save_progress(self):
+        if self.current_user and self.current_data:
+            self.accounts[self.current_user]["data"] = self.current_data
+            self.save_accounts()
+            print(f"💾 Account '{self.current_user}' SAVED!")
+
+account_system = AccountSystem()
+
+class Game:
+    def __init__(self):
+        self.current_state = "LOGIN"
+        self.current_store = None
+        self.last_practice = datetime.now()
+        self.ai_crew = ["Gunman", "Driver", "Hacker", "Medic"]
+        self.save_popup_timer = 0
+game = Game()
+
+class Player:
+    def __init__(self):
+        self.rect = pygame.Rect(600, 400, 32, 32)
+        self.speed = 5
+
+    def move(self, keys):
+        if keys[pygame.K_w] or keys[pygame.K_UP]:    self.rect.y -= self.speed
+        if keys[pygame.K_s] or keys[pygame.K_DOWN]:  self.rect.y += self.speed
+        if keys[pygame.K_a] or keys[pygame.K_LEFT]:  self.rect.x -= self.speed
+        if keys[pygame.K_d] or keys[pygame.K_RIGHT]: self.rect.x += self.speed
+
+player = Player()
+
+NFL_TEAMS = {
+    "Chiefs": {"city": "Kansas City", "stadium": "Arrowhead", "color": (255, 165, 0), "fans_base_bonus": 1500, "logo": "KC"},
+    "Bills": {"city": "Buffalo", "stadium": "Highmark", "color": (0, 51, 141), "fans_base_bonus": 1200, "logo": "BUF"},
+    "Dolphins": {"city": "Miami", "stadium": "Hard Rock", "color": (0, 142, 151), "fans_base_bonus": 1100, "logo": "MIA"},
+    "Patriots": {"city": "New England", "stadium": "Gillette", "color": (0, 34, 68), "fans_base_bonus": 1400, "logo": "NE"},
+    "Jets": {"city": "New York", "stadium": "MetLife", "color": (0, 63, 128), "fans_base_bonus": 950, "logo": "NYJ"},
+    "Ravens": {"city": "Baltimore", "stadium": "M&T Bank", "color": (26, 25, 95), "fans_base_bonus": 1300, "logo": "BAL"},
+    "Bengals": {"city": "Cincinnati", "stadium": "Paycor", "color": (251, 79, 20), "fans_base_bonus": 1050, "logo": "CIN"},
+    "Browns": {"city": "Cleveland", "stadium": "Huntington Bank", "color": (255, 60, 0), "fans_base_bonus": 900, "logo": "CLE"},
+    "Steelers": {"city": "Pittsburgh", "stadium": "Acrisure", "color": (255, 182, 18), "fans_base_bonus": 1600, "logo": "PIT"},
+    "Texans": {"city": "Houston", "stadium": "NRG", "color": (3, 32, 47), "fans_base_bonus": 1000, "logo": "HOU"},
+    "Colts": {"city": "Indianapolis", "stadium": "Lucas Oil", "color": (0, 44, 95), "fans_base_bonus": 1150, "logo": "IND"},
+    "Jaguars": {"city": "Jacksonville", "stadium": "EverBank", "color": (0, 142, 151), "fans_base_bonus": 850, "logo": "JAX"},
+    "Titans": {"city": "Tennessee", "stadium": "Nissan", "color": (0, 53, 148), "fans_base_bonus": 980, "logo": "TEN"},
+    "Broncos": {"city": "Denver", "stadium": "Empower Field", "color": (251, 79, 20), "fans_base_bonus": 1250, "logo": "DEN"},
+    "Raiders": {"city": "Las Vegas", "stadium": "Allegiant", "color": (0, 0, 0), "fans_base_bonus": 1350, "logo": "LV"},
+    "Chargers": {"city": "Los Angeles", "stadium": "SoFi", "color": (0, 128, 255), "fans_base_bonus": 1080, "logo": "LAC"},
+    "Cowboys": {"city": "Dallas", "stadium": "AT&T", "color": (0, 53, 148), "fans_base_bonus": 2200, "logo": "DAL"},
+    "Giants": {"city": "New York", "stadium": "MetLife", "color": (0, 34, 68), "fans_base_bonus": 1450, "logo": "NYG"},
+    "Eagles": {"city": "Philadelphia", "stadium": "Lincoln Financial", "color": (0, 76, 84), "fans_base_bonus": 1300, "logo": "PHI"},
+    "Commanders": {"city": "Washington", "stadium": "Northwest", "color": (90, 20, 20), "fans_base_bonus": 980, "logo": "WAS"},
+    "Bears": {"city": "Chicago", "stadium": "Soldier Field", "color": (11, 22, 42), "fans_base_bonus": 1400, "logo": "CHI"},
+    "Lions": {"city": "Detroit", "stadium": "Ford Field", "color": (0, 118, 182), "fans_base_bonus": 1150, "logo": "DET"},
+    "Packers": {"city": "Green Bay", "stadium": "Lambeau", "color": (24, 48, 40), "fans_base_bonus": 1550, "logo": "GB"},
+    "Vikings": {"city": "Minnesota", "stadium": "U.S. Bank", "color": (79, 38, 131), "fans_base_bonus": 1200, "logo": "MIN"},
+    "Falcons": {"city": "Atlanta", "stadium": "Mercedes-Benz", "color": (167, 25, 48), "fans_base_bonus": 1050, "logo": "ATL"},
+    "Panthers": {"city": "Carolina", "stadium": "Bank of America", "color": (0, 133, 202), "fans_base_bonus": 920, "logo": "CAR"},
+    "Saints": {"city": "New Orleans", "stadium": "Caesars Superdome", "color": (211, 188, 141), "fans_base_bonus": 1100, "logo": "NO"},
+    "Buccaneers": {"city": "Tampa Bay", "stadium": "Raymond James", "color": (213, 10, 10), "fans_base_bonus": 1080, "logo": "TB"},
+    "Cardinals": {"city": "Arizona", "stadium": "State Farm", "color": (151, 35, 63), "fans_base_bonus": 950, "logo": "ARI"},
+    "Rams": {"city": "Los Angeles", "stadium": "SoFi", "color": (0, 53, 148), "fans_base_bonus": 1250, "logo": "LAR"},
+    "49ers": {"city": "San Francisco", "stadium": "Levi's", "color": (170, 0, 0), "fans_base_bonus": 1350, "logo": "SF"},
+    "Seahawks": {"city": "Seattle", "stadium": "Lumen Field", "color": (0, 34, 68), "fans_base_bonus": 1180, "logo": "SEA"}
+}
+
+REAL_CARS = [
+    "Lamborghini Huracán EVO - $249,000", "Lamborghini Aventador SVJ - $517,000", "Lamborghini Urus - $232,000",
+    "Lamborghini Revuelto - $604,000", "Lamborghini Temerario - $450,000",
+    "Ferrari SF90 Stradale - $514,000", "Ferrari Roma - $218,000", "Ferrari 296 GTB - $322,000",
+    "Ferrari Purosangue - $398,000", "Ferrari 12Cilindri - $423,000",
+    "Tesla Model S Plaid - $89,990", "Tesla Cybertruck - $99,990", "Tesla Roadster - $200,000",
+    "Porsche 911 GT3 RS - $241,000", "Porsche Taycan Turbo GT - $231,000", "Porsche Cayenne Turbo GT - $180,000",
+    "Ford Mustang Dark Horse - $59,000", "Ford GT - $500,000", "Ford F-150 Raptor - $78,000",
+    "Chevrolet Corvette Z06 - $112,000", "Chevrolet Camaro ZL1 - $76,000",
+    "Dodge Viper ACR - $120,000", "Dodge Challenger Demon 170 - $100,000", "Dodge Charger Daytona - $85,000",
+    "BMW M4 CSL - $140,000", "BMW XM - $159,000",
+    "Mercedes-AMG GT 63 S E - $180,000", "Mercedes G-Wagon AMG - $180,000",
+    "McLaren 750S - $324,000", "McLaren Artura - $237,000",
+    "Bugatti Chiron Super Sport - $3,900,000",
+    "Rolls-Royce Spectre - $420,000", "Rolls-Royce Cullinan - $390,000",
+    "Aston Martin DB12 - $325,000", "Aston Martin Vantage - $165,000",
+    "Audi R8 V10 - $210,000", "Bentley Continental GT - $240,000",
+    "Cadillac Escalade-V - $150,000", "Genesis G90 - $90,000",
+    "Honda Civic Type R - $45,000", "Hyundai Ioniq 5 N - $66,000",
+    "Jeep Wrangler Rubicon - $55,000", "Kia EV6 GT - $62,000",
+    "Lexus LC 500 - $98,000", "Lotus Emira - $96,000",
+    "Maserati MC20 - $210,000", "Mitsubishi Eclipse Cross - $28,000",
+    "Nissan GT-R NISMO - $220,000", "Rivian R1T - $79,000",
+    "Subaru WRX - $33,000", "Toyota GR Supra - $56,000",
+    "Volkswagen Golf R - $45,000", "Volvo XC90 Recharge - $78,000"
+]
+
+stores = [
+    {"name": "Nike Store", "rect": pygame.Rect(200, 200, 64, 64), "type": "clothing", "stock": ["Air Force 1 - $120", "NFL Jersey - $150"]},
+    {"name": "Lamborghini Dealership", "rect": pygame.Rect(500, 300, 64, 64), "type": "car", "stock": REAL_CARS[:10]},
+    {"name": "Ferrari Showroom", "rect": pygame.Rect(650, 300, 64, 64), "type": "car", "stock": REAL_CARS[5:10]},
+    {"name": "Tesla Gigafactory Store", "rect": pygame.Rect(800, 300, 64, 64), "type": "car", "stock": REAL_CARS[10:13]},
+    {"name": "Ammu-Nation", "rect": pygame.Rect(800, 150, 64, 64), "type": "gun", "stock": ["Glock 19 - $450", "AK-47 - $2800"]},
+    {"name": "24/7 Supermarket", "rect": pygame.Rect(300, 600, 64, 64), "type": "food", "stock": ["Snack - $5", "Health Pack - $15"]},
+    {"name": "Gym", "rect": pygame.Rect(900, 500, 64, 64), "type": "gym", "stock": ["Trainer Session - $200 (+5 strength)"]},
+]
+
+class NPCDriver:
+    def __init__(self, x, y):
+        self.rect = pygame.Rect(x, y, 40, 20)
+        self.speed = random.randint(2, 5)
+        self.direction = random.choice([-1, 1])
+
+npcs = [NPCDriver(100 + i*80, 100 + random.randint(0, 400)) for i in range(15)]
+
+class Phone:
+    def __init__(self):
+        self.apps = ["Heist Planner", "NFL Career", "Group Meet", "Fan Base Tracker", "Logout Account"] + ["App " + str(i) for i in range(35)]
+
+    def draw(self):
+        pygame.draw.rect(screen, (20, 20, 40), (200, 100, 800, 600))
+        pygame.draw.rect(screen, WHITE, (200, 100, 800, 600), 5)
+        title = font.render(f"PHONE - {account_system.current_user} | Fans: {account_system.current_data['fan_base']}", True, WHITE)
+        screen.blit(title, (380, 120))
+        for i, app in enumerate(self.apps[:12]):
+            btn = pygame.Rect(250, 180 + i*40, 700, 35)
+            pygame.draw.rect(screen, BLUE, btn)
+            text = small_font.render(app, True, WHITE)
+            screen.blit(text, (270, 185 + i*40))
+
+phone = Phone()
+
+class SoundManager:
+    def __init__(self):
+        self.sfx = {}
+        self.generate_sounds()
+        self.play_music()
+
+    def generate_sounds(self):
+        sample_rate = 44100
+        def make_beep(freq, duration, volume=0.5):
+            frames = int(duration * sample_rate)
+            arr = pygame.sndarray.make_sound(
+                (32767 * volume * pygame.sndarray.samples(
+                    pygame.sndarray.array(pygame.mixer.Sound(buffer=bytearray(
+                        [int(127 + 127 * volume * (i % 2)) for i in range(frames)]
+                    )))).astype('int16')
+                )
+            )
+            return arr
+
+        self.sfx = {
+            "cash": make_beep(800, 0.3), "rob_alarm": make_beep(150, 0.8),
+            "cheer": make_beep(1200, 1.2), "boo": make_beep(200, 0.9),
+            "td_score": make_beep(1800, 0.6), "heist_win": make_beep(900, 2.0),
+            "phone_open": make_beep(600, 0.2), "contract_sign": make_beep(1400, 0.7),
+            "late_fine": make_beep(300, 0.5), "fan_autograph": make_beep(1100, 0.4),
+            "store_buy": make_beep(700, 0.25), "wanted_up": make_beep(400, 0.6)
+        }
+
+    def play_sfx(self, name):
+        if name in self.sfx: self.sfx[name].play()
+
+    def play_music(self):
+        pygame.mixer.music.set_volume(0.4)
+        print("🎵 BACKGROUND MUSIC: GTA Radio Style LOOPING")
+
+sound_manager = SoundManager()
+
+class RetroBowl:
+    def __init__(self):
+        self.ball_x = 600
+        self.ball_y = 500
+        self.score = 0
+        self.time = 300
+        self.fans_in_stands = 50
+
+    def update(self, keys):
+        if keys[pygame.K_SPACE]:
+            self.ball_y -= 10
+            if random.random() < 0.45:
+                self.score += 7
+                account_system.current_data["fan_base"] += random.randint(1200, 5500)
+                sound_manager.play_sfx("cheer")
+                sound_manager.play_sfx("td_score")
+        if random.random() < 0.09:
+            self.score = max(0, self.score - 3)
+            account_system.current_data["fan_base"] = max(1000, account_system.current_data["fan_base"] - random.randint(800, 3500))
+            sound_manager.play_sfx("boo")
+        self.ball_x += random.randint(-4, 4)
+        if self.ball_y < 100: self.ball_y = 500
+        self.time -= 1
+        if keys[pygame.K_e] and account_system.current_data["fan_base"] > 28000:
+            account_system.current_data["fan_base"] += 300
+            account_system.current_data["money"] += 900
+            sound_manager.play_sfx("fan_autograph")
+
+    def draw(self):
+        pygame.draw.rect(screen, (0, 120, 0), (100, 100, 1000, 600))
+        pygame.draw.line(screen, WHITE, (100, 300), (1100, 300), 8)
+        pygame.draw.rect(screen, (80, 40, 20), (100, 80, 1000, 40))
+        for i in range(min(28, self.fans_in_stands)):
+            pygame.draw.circle(screen, YELLOW, (150 + i*32, 115), 9)
+            if account_system.current_data["fan_base"] > 32000:
+                sign = tiny_font.render("SIGN MY JERSEY!", True, WHITE)
+                screen.blit(sign, (140 + i*32, 85))
+        pygame.draw.circle(screen, BLUE, (600, self.ball_y), 22)
+        pygame.draw.circle(screen, WHITE, (int(self.ball_x), int(self.ball_y)), 12)
+        score_text = font.render(f"SCORE: {self.score}  TIME: {self.time}  FANS: {account_system.current_data['fan_base']:,}", True, WHITE)
+        screen.blit(score_text, (350, 40))
+
+retro_bowl = RetroBowl()
+
+def show_contract_screen():
+    offer = random.randint(3500000, 14200000) * (1 + account_system.current_data["fan_base"] / 90000)
+    pygame.draw.rect(screen, (50, 50, 80), (150, 150, 900, 500))
+    text1 = font.render(f"{account_system.current_data['nfl_team']} OFFER: ${int(offer):,}", True, GREEN)
+    text2 = font.render("Y = SIGN | N = REJECT", True, WHITE)
+    screen.blit(text1, (280, 220))
+    screen.blit(text2, (380, 300))
+    if pygame.key.get_pressed()[pygame.K_y]:
+        account_system.current_data["nfl_contract"] = int(offer)
+        account_system.current_data["money"] += account_system.current_data["nfl_contract"] // 3
+        sound_manager.play_sfx("contract_sign")
+        account_system.save_progress()
+        game.current_state = "OVERWORLD"
+
+HEIST_PREPS = ["Steal Keycards", "Hack Vault", "Acquire Helicopters", "Steal Charges", "Bug Cameras", "Recruit Gunman", "Test Escape Cars", "Disable Alarms"]
+
+def start_heist():
+    account_system.current_data["current_heist"] = "Diamond Casino Heist"
+    game.current_state = "HEIST_PREP"
+    sound_manager.play_sfx("phone_open")
+
+def heist_prep_screen():
+    screen.fill(PURPLE)
+    title = font.render(f"HEIST: {account_system.current_data['current_heist']} - {account_system.current_data['heist_prep_progress']}%", True, WHITE)
+    screen.blit(title, (300, 100))
+    for i, prep in enumerate(HEIST_PREPS):
+        color = GREEN if i * 12.5 < account_system.current_data['heist_prep_progress'] else WHITE
+        txt = small_font.render(f"{i+1}. {prep}", True, color)
+        screen.blit(txt, (250, 180 + i*35))
+    if account_system.current_data['heist_prep_progress'] >= 100:
+        ready = font.render("SPACE = EXECUTE HEIST!", True, BLACK)
+        pygame.draw.rect(screen, GREEN, (400, 600, 400, 60))
+        screen.blit(ready, (430, 610))
+
+def draw_hud():
+    money_text = font.render(f"${account_system.current_data['money']:,.0f}", True, GREEN)
+    screen.blit(money_text, (WIDTH - 230, 20))
+    bank_text = small_font.render(f"Bank: ${account_system.current_data['bank']:,.0f}  Fans: {account_system.current_data['fan_base']:,}", True, WHITE)
+    screen.blit(bank_text, (WIDTH - 280, 55))
+    inv_text = small_font.render("Holding: " + " | ".join(account_system.current_data['inventory'][:3]), True, YELLOW)
+    screen.blit(inv_text, (WIDTH - 290, 85))
+    if game.save_popup_timer > 0:
+        save_txt = font.render("💾 ACCOUNT SAVED!", True, YELLOW)
+        screen.blit(save_txt, (WIDTH//2 - 90, 30))
+        game.save_popup_timer -= 1
+
+username_input = ""
+password_input = ""
+active_field = "username"
+login_message = ""
+
+def draw_account_screen():
+    global login_message
+    screen.fill((20, 20, 40))
+    title = font.render("GTA 1 + NFL SUPERSTAR - ACCOUNT LOGIN", True, WHITE)
+    screen.blit(title, (300, 80))
+
+    pygame.draw.rect(screen, WHITE, (400, 200, 400, 50), 2)
+    u_text = small_font.render("USERNAME: " + username_input, True, WHITE)
+    screen.blit(u_text, (420, 215))
+
+    pygame.draw.rect(screen, WHITE, (400, 280, 400, 50), 2)
+    masked = "*" * len(password_input)
+    p_text = small_font.render("PASSWORD: " + masked, True, WHITE)
+    screen.blit(p_text, (420, 295))
+
+    inst = small_font.render("TAB = Switch Field | ENTER = Login | C = Create New Account", True, YELLOW)
+    screen.blit(inst, (280, 380))
+
+    if login_message:
+        msg = small_font.render(login_message, True, RED if "FAIL" in login_message else GREEN)
+        screen.blit(msg, (420, 450))
+
+    if active_field == "username":
+        cursor_x = 420 + small_font.size("USERNAME: " + username_input)[0]
+        pygame.draw.line(screen, WHITE, (cursor_x, 210), (cursor_x, 240), 2)
+    else:
+        cursor_x = 420 + small_font.size("PASSWORD: " + masked)[0]
+        pygame.draw.line(screen, WHITE, (cursor_x, 290), (cursor_x, 320), 2)
+
+running = True
+while running:
+    screen.fill((34, 139, 34))
+
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            if account_system.current_user:
+                account_system.save_progress()
+            running = False
+
+        if event.type == pygame.KEYDOWN:
+            if game.current_state in ["LOGIN", "CREATE_ACCOUNT"]:
+                if event.key == pygame.K_TAB:
+                    active_field = "password" if active_field == "username" else "username"
+                elif event.key == pygame.K_BACKSPACE:
+                    if active_field == "username":
+                        username_input = username_input[:-1]
+                    else:
+                        password_input = password_input[:-1]
+                elif event.key == pygame.K_RETURN:
+                    if game.current_state == "LOGIN":
+                        if account_system.login(username_input, password_input):
+                            game.current_state = "OVERWORLD"
+                            login_message = ""
+                            sound_manager.play_sfx("phone_open")
+                        else:
+                            login_message = "LOGIN FAILED - Wrong username/password"
+                    elif game.current_state == "CREATE_ACCOUNT":
+                        if account_system.create_account(username_input, password_input):
+                            account_system.login(username_input, password_input)
+                            game.current_state = "OVERWORLD"
+                            login_message = ""
+                        else:
+                            login_message = "USERNAME TAKEN - Try another"
+                elif event.key == pygame.K_c and game.current_state == "LOGIN":
+                    game.current_state = "CREATE_ACCOUNT"
+                    login_message = "CREATE NEW ACCOUNT"
+                else:
+                    if active_field == "username":
+                        username_input += event.unicode
+                    else:
+                        password_input += event.unicode
+
+            if game.current_state == "OVERWORLD":
+                if event.key == pygame.K_p:
+                    game.current_state = "PHONE"
+                if event.key == pygame.K_r:
+                    game.current_state = "RETROBOWL"
+                if event.key == pygame.K_h:
+                    start_heist()
+                if event.key == pygame.K_l and account_system.current_user:
+                    account_system.save_progress()
+                    account_system.current_user = None
+                    game.current_state = "LOGIN"
+                    username_input = ""
+                    password_input = ""
+
+    keys = pygame.key.get_pressed()
+
+    if game.current_state in ["LOGIN", "CREATE_ACCOUNT"]:
+        draw_account_screen()
+
+    elif game.current_state == "OVERWORLD":
+        player.move(keys)
+        for npc in npcs:
+            npc.rect.x += npc.speed * npc.direction
+            if random.random() < 0.03: npc.direction *= -1
+
+        for store in stores:
+            if player.rect.colliderect(store["rect"]):
+                game.current_state = "STORE_INTERIOR"
+                game.current_store = store
+
+        if random.random() < 0.006:
+            account_system.current_data["wanted_stars"] = min(6, account_system.current_data["wanted_stars"] + 1)
+            sound_manager.play_sfx("wanted_up")
+
+        if random.random() < 0.012:
+            if (datetime.now() - game.last_practice).seconds > 25:
+                account_system.current_data["money"] -= 150
+                game.last_practice = datetime.now()
+                account_system.current_data["fan_base"] = max(1000, account_system.current_data["fan_base"] - 300)
+                sound_manager.play_sfx("late_fine")
+
+        if random.random() < 0.05 and account_system.current_data["current_heist"]:
+            account_system.current_data["heist_prep_progress"] = min(100, account_system.current_data["heist_prep_progress"] + 9)
+
+    elif game.current_state == "STORE_INTERIOR":
+        screen.fill((70, 40, 20))
+        title = font.render(f"{game.current_store['name']} - STOCK", True, WHITE)
+        screen.blit(title, (380, 100))
+        for i, item in enumerate(game.current_store["stock"]):
+            screen.blit(small_font.render(item, True, YELLOW), (280, 190 + i*35))
+        if keys[pygame.K_e]:
+            if random.random() < 0.35:
+                account_system.current_data["money"] += 1200
+                account_system.current_data["wanted_stars"] += 2
+                account_system.current_data["fan_base"] = max(1000, account_system.current_data["fan_base"] - 400)
+                sound_manager.play_sfx("rob_alarm")
+            else:
+                account_system.current_data["money"] += 120
+                sound_manager.play_sfx("cash")
+            game.current_state = "OVERWORLD"
+            account_system.save_progress()
+
+    elif game.current_state == "PHONE":
+        phone.draw()
+        if keys[pygame.K_1]: start_heist()
+        if keys[pygame.K_2]: game.current_state = "CONTRACT"
+        if keys[pygame.K_p]: game.current_state = "OVERWORLD"
+
+    elif game.current_state == "CONTRACT":
+        show_contract_screen()
+
+    elif game.current_state == "RETROBOWL":
+        retro_bowl.update(keys)
+        retro_bowl.draw()
+        if retro_bowl.time <= 0:
+            win_bonus = retro_bowl.score * 6500 * account_system.current_data["sponsorship_multiplier"]
+            account_system.current_data["money"] += win_bonus
+            account_system.current_data["nfl_rating"] += 6 if retro_bowl.score > 30 else 2
+            if retro_bowl.score > 35: account_system.current_data["fan_base"] += 12000
+            sound_manager.play_sfx("heist_win")
+            account_system.save_progress()
+            game.current_state = "OVERWORLD"
+
+    elif game.current_state == "HEIST_PREP":
+        heist_prep_screen()
+        if keys[pygame.K_SPACE] and account_system.current_data['heist_prep_progress'] >= 100:
+            account_system.current_data["money"] += 450000
+            account_system.current_data["fan_base"] += 8000
+            sound_manager.play_sfx("heist_win")
+            account_system.save_progress()
+            game.current_state = "OVERWORLD"
+
+    if game.current_state == "OVERWORLD":
+        for store in stores:
+            pygame.draw.rect(screen, YELLOW, store["rect"])
+            screen.blit(small_font.render(store["name"][:8], True, BLACK), (store["rect"].x, store["rect"].y - 22))
+        pygame.draw.rect(screen, BLUE, player.rect)
+        for npc in npcs:
+            pygame.draw.rect(screen, RED, npc.rect)
+
+    if game.current_state != "LOGIN" and game.current_state != "CREATE_ACCOUNT":
+        draw_hud()
+
+    debug = tiny_font.render("ACCOUNT SYSTEM ACTIVE | TAB=switch | ENTER=login | C=create | P=phone | R=game day | H=heist | L=logout", True, WHITE)
+    screen.blit(debug, (10, HEIGHT - 25))
+
+    pygame.display.flip()
+    clock.tick(60)
+
+account_system.save_progress()
+pygame.quit()
+sys.exit()
